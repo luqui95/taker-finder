@@ -12,6 +12,7 @@ SourceStatus LoopermanSource::getStatus() const
 {
     return {
         false,
+        false,
         getName(),
         "Looperman no ofrece API publica oficial; scraping deshabilitado por Terminos de Uso. "
         "Usa la Cache Local para preescuchar y arrastrar tus archivos descargados manualmente."
