@@ -21,8 +21,8 @@ juce_add_plugin(TakerFinder
     COMPANY_NAME "TakerAudio"
     PLUGIN_MANUFACTURER_CODE TkFn
     PLUGIN_CODE TkF1
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
@@ -30,7 +30,7 @@ juce_add_plugin(TakerFinder
     FORMATS VST3 Standalone
     PRODUCT_NAME "TAKER FINDER"
     BUNDLE_ID "com.takeraudio.takerfinder"
-    VST3_CATEGORIES "Tools"
+    VST3_CATEGORIES "Instrument"
 )
 
 target_sources(TakerFinder
@@ -42,15 +42,30 @@ target_sources(TakerFinder
         Source/Core/SampleItem.h
         Source/Core/SearchFilter.h
         Source/Core/SampleSource.h
+        Source/Core/SampleMetadataHelper.h
+        Source/Core/SourceCredentials.cpp
+        Source/Core/SourceCredentials.h
         Source/Core/LocalCacheSource.cpp
         Source/Core/LocalCacheSource.h
+        Source/Core/OpenverseSource.cpp
+        Source/Core/OpenverseSource.h
+        Source/Core/WikimediaCommonsSource.cpp
+        Source/Core/WikimediaCommonsSource.h
+        Source/Core/InternetArchiveSource.cpp
+        Source/Core/InternetArchiveSource.h
+        Source/Core/FreesoundSource.cpp
+        Source/Core/FreesoundSource.h
         Source/Core/LoopermanSource.cpp
         Source/Core/LoopermanSource.h
+        Source/Net/HttpClient.cpp
+        Source/Net/HttpClient.h
         Source/Audio/AudioAnalyzer.h
         Source/Audio/PreviewPlayer.cpp
         Source/Audio/PreviewPlayer.h
         Source/UI/TakerLookAndFeel.cpp
         Source/UI/TakerLookAndFeel.h
+        Source/UI/CredentialsDialogComponent.cpp
+        Source/UI/CredentialsDialogComponent.h
         Source/UI/FilterBarComponent.cpp
         Source/UI/FilterBarComponent.h
         Source/UI/SampleRowComponent.cpp
@@ -68,6 +83,7 @@ target_compile_definitions(TakerFinder
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
+        JUCE_USE_MP3AUDIOFORMAT=1
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
 

@@ -6,17 +6,17 @@ TakerFinderAudioProcessorEditor::TakerFinderAudioProcessorEditor(TakerFinderAudi
     setLookAndFeel(&lookAndFeel);
 
     setResizable(true, true);
-    setResizeLimits(780, 500, 1600, 1000);
-    setSize(960, 620);
+    setResizeLimits(820, 520, 1600, 1000);
+    setSize(980, 640);
 
-    filterBar.onFilterChanged = [this] { refreshSearchResults(); };
+    filterBar.onSearchRequested = [this](bool immediate) { requestSearch(immediate); };
     filterBar.onChooseFolder = [this] { chooseCacheDirectory(); };
     filterBar.onOpenFolder = [this] { openCacheDirectory(); };
     filterBar.onCreateDiagnosticWav = [this] { generateDiagnosticWav(); };
-    filterBar.onRefresh = [this] { refreshSearchResults(); };
+    filterBar.onOpenCredentials = [this] { openCredentialsDialog(); };
     addAndMakeVisible(filterBar);
 
-    sampleListBox.setRowHeight(54);
+    sampleListBox.setRowHeight(56);
     sampleListBox.setOutlineThickness(0);
     addAndMakeVisible(sampleListBox);
 
@@ -44,7 +44,23 @@ TakerFinderAudioProcessorEditor::TakerFinderAudioProcessorEditor(TakerFinderAudi
     };
     addAndMakeVisible(transportFooter);
 
-    refreshSearchResults();
+    credentialsDialog.onSave = [this](const taker::SourceCredentials& creds)
+    {
+        const auto res = audioProcessor.saveCredentials(creds);
+        credentialsDialog.setVisible(false);
+        if (res.failed())
+            statusBannerText = "Error guardando credenciales: " + res.getErrorMessage();
+        else
+            executeSearch();
+        repaint();
+    };
+    credentialsDialog.onCancel = [this]
+    {
+        credentialsDialog.setVisible(false);
+    };
+    addChildComponent(credentialsDialog);
+
+    executeSearch();
     startTimerHz(20);
 }
 
@@ -83,31 +99,30 @@ void TakerFinderAudioProcessorEditor::paint(juce::Graphics& g)
     // Status Banner a la derecha del header
     header.removeFromLeft(14);
     g.setFont(juce::FontOptions().withHeight(11.5f));
-    g.setColour(taker::palette::textSecondary);
+    g.setColour(isSearching ? taker::palette::accentRedHover : taker::palette::textSecondary);
     g.drawText(statusBannerText, header, juce::Justification::centredRight, true);
 
     // Cabecera de columnas encima de la lista
-    bounds.removeFromTop(88); // espacio FilterBar + gap
+    bounds.removeFromTop(88);
     auto colHeader = bounds.removeFromTop(24).reduced(10, 0);
     g.setFont(juce::FontOptions().withHeight(10.5f).withStyle("Bold"));
     g.setColour(taker::palette::textMuted);
 
     colHeader.removeFromLeft(42);
-    g.drawText("EXPORT", colHeader.removeFromRight(102), juce::Justification::centred, false);
+    g.drawText("ACCION / FL", colHeader.removeFromRight(104), juce::Justification::centred, false);
+    colHeader.removeFromRight(8);
+    g.drawText("TIME", colHeader.removeFromRight(48), juce::Justification::centredRight, false);
+    colHeader.removeFromRight(8);
+    g.drawText("TIPO", colHeader.removeFromRight(80), juce::Justification::centred, false);
+    colHeader.removeFromRight(6);
+    g.drawText("INST", colHeader.removeFromRight(78), juce::Justification::centred, false);
+    colHeader.removeFromRight(6);
+    g.drawText("KEY", colHeader.removeFromRight(76), juce::Justification::centred, false);
+    colHeader.removeFromRight(6);
+    g.drawText("BPM", colHeader.removeFromRight(64), juce::Justification::centred, false);
     colHeader.removeFromRight(10);
-    g.drawText("TIME", colHeader.removeFromRight(52), juce::Justification::centredRight, false);
-    colHeader.removeFromRight(10);
-    g.drawText("CATEGORY", colHeader.removeFromRight(88), juce::Justification::centred, false);
-    colHeader.removeFromRight(8);
-    g.drawText("INSTRUMENT", colHeader.removeFromRight(84), juce::Justification::centred, false);
-    colHeader.removeFromRight(8);
-    g.drawText("KEY", colHeader.removeFromRight(80), juce::Justification::centred, false);
-    colHeader.removeFromRight(8);
-    g.drawText("BPM", colHeader.removeFromRight(68), juce::Justification::centred, false);
-    colHeader.removeFromRight(12);
-    g.drawText("SAMPLE", colHeader, juce::Justification::centredLeft, false);
+    g.drawText("SAMPLE / FUENTE / LICENCIA", colHeader, juce::Justification::centredLeft, false);
 
-    // Mensaje honesto cuando la lista esta vacia
     if (results.empty())
     {
         auto listArea = sampleListBox.getBounds().reduced(24);
@@ -116,19 +131,21 @@ void TakerFinderAudioProcessorEditor::paint(juce::Graphics& g)
         g.setColour(taker::palette::borderSubtle);
         g.drawRoundedRectangle(listArea.toFloat(), 8.0f, 1.0f);
 
-        g.setFont(juce::FontOptions().withHeight(14.0f).withStyle("Bold"));
+        g.setFont(juce::FontOptions().withHeight(13.5f).withStyle("Bold"));
         g.setColour(taker::palette::textPrimary);
-        g.drawFittedText(emptyStateText, listArea.reduced(30), juce::Justification::centred, 6);
+        g.drawFittedText(emptyStateText, listArea.reduced(30), juce::Justification::centred, 8);
     }
 }
 
 void TakerFinderAudioProcessorEditor::resized()
 {
+    credentialsDialog.setBounds(getLocalBounds());
+
     auto area = getLocalBounds().reduced(14, 10);
-    area.removeFromTop(48); // header
+    area.removeFromTop(48);
 
     filterBar.setBounds(area.removeFromTop(80));
-    area.removeFromTop(28); // espacio para encabezados de columnas
+    area.removeFromTop(28);
 
     transportFooter.setBounds(area.removeFromBottom(58));
     area.removeFromBottom(8);
@@ -158,7 +175,9 @@ juce::Component* TakerFinderAudioProcessorEditor::refreshComponentForRow(int row
     {
         const auto& item = results[static_cast<size_t>(rowNumber)];
         const auto& player = audioProcessor.getPreviewPlayer();
-        const bool isThisPlaying = player.isPlaying() && player.getCurrentFile() == item.localFile;
+        const bool isThisPlaying = player.isPlaying()
+            && ((activePreviewItemId.isNotEmpty() && activePreviewItemId == item.id)
+                || (item.hasValidLocalFile() && player.getCurrentFile() == item.localFile));
 
         row->setSampleData(item, rowNumber, isRowSelected || (rowNumber == selectedRow), isThisPlaying);
         row->onSelectRow = [this](int idx)
@@ -170,6 +189,10 @@ juce::Component* TakerFinderAudioProcessorEditor::refreshComponentForRow(int row
         {
             playSampleAtRow(idx);
         };
+        row->onDownloadRow = [this](int idx)
+        {
+            downloadSampleAtRow(idx);
+        };
     }
 
     return row;
@@ -178,19 +201,83 @@ juce::Component* TakerFinderAudioProcessorEditor::refreshComponentForRow(int row
 void TakerFinderAudioProcessorEditor::timerCallback()
 {
     transportFooter.updateFromPlayer(audioProcessor.getPreviewPlayer());
+
+    if (pendingSearchTicks > 0)
+    {
+        --pendingSearchTicks;
+        if (pendingSearchTicks == 0)
+        {
+            pendingSearchTicks = -1;
+            executeSearch();
+        }
+    }
 }
 
-void TakerFinderAudioProcessorEditor::refreshSearchResults()
+void TakerFinderAudioProcessorEditor::requestSearch(bool immediate)
+{
+    if (immediate)
+    {
+        pendingSearchTicks = -1;
+        executeSearch();
+    }
+    else
+    {
+        pendingSearchTicks = 8; // ~400ms debounce al escribir
+    }
+}
+
+void TakerFinderAudioProcessorEditor::executeSearch()
 {
     const auto filter = filterBar.getCurrentFilter();
-    results = audioProcessor.searchSamples(filter);
-    selectedRow = results.empty() ? -1 : 0;
+    isSearching = true;
+    statusBannerText = "Buscando en fuentes configuradas...";
 
-    updateStatusBanner();
-    sampleListBox.setVisible(!results.empty());
-    sampleListBox.updateContent();
-    sampleListBox.repaint();
-    repaint();
+    if (results.empty())
+    {
+        emptyStateText = "Consultando bibliotecas de audio oficiales...";
+        repaint();
+    }
+
+    auto safeThis = juce::Component::SafePointer<TakerFinderAudioProcessorEditor>(this);
+    audioProcessor.searchSamplesAsync(filter, [safeThis, filter](std::vector<taker::SampleItem> newResults, juce::String summary)
+    {
+        if (safeThis == nullptr)
+            return;
+
+        safeThis->isSearching = false;
+        safeThis->results = std::move(newResults);
+        safeThis->selectedRow = safeThis->results.empty() ? -1 : 0;
+
+        const auto cacheDir = safeThis->audioProcessor.getLocalCacheSource().getCacheDirectory().getFullPathName();
+        safeThis->statusBannerText = juce::String(safeThis->results.size()) + " resultados  |  " + summary;
+
+        if (safeThis->results.empty())
+        {
+            if (filter.sourceName == "Looperman")
+            {
+                safeThis->emptyStateText = safeThis->audioProcessor.getLoopermanSource().getStatus().summary;
+            }
+            else if (filter.sourceName == "Freesound" && !safeThis->audioProcessor.getCredentials().hasFreesoundApiKey())
+            {
+                safeThis->emptyStateText =
+                    "Freesound requiere una API Key gratuita oficial.\n\n"
+                    "Pulsa el boton 'API Keys' arriba para configurarla y habilitar busquedas con filtro nativo de BPM y Key.";
+            }
+            else
+            {
+                safeThis->emptyStateText =
+                    "Sin coincidencias para los filtros actuales.\n\n"
+                    + summary
+                    + "\n\nCache local: " + cacheDir
+                    + "\nPodes probar otros terminos, quitar filtros de BPM/Key, o pulsar 'Test WAV' para probar Drag & Drop a FL Studio.";
+            }
+        }
+
+        safeThis->sampleListBox.setVisible(!safeThis->results.empty());
+        safeThis->sampleListBox.updateContent();
+        safeThis->sampleListBox.repaint();
+        safeThis->repaint();
+    });
 }
 
 void TakerFinderAudioProcessorEditor::playSampleAtRow(int rowIndex)
@@ -199,23 +286,92 @@ void TakerFinderAudioProcessorEditor::playSampleAtRow(int rowIndex)
         return;
 
     selectedRow = rowIndex;
-    const auto& item = results[static_cast<size_t>(rowIndex)];
+    const auto item = results[static_cast<size_t>(rowIndex)];
     auto& player = audioProcessor.getPreviewPlayer();
 
-    if (player.getCurrentFile() == item.localFile && player.hasLoadedFile())
+    if (activePreviewItemId == item.id && player.hasLoadedFile())
+    {
         player.togglePlayPause();
-    else
-        player.loadAndPlay(item.localFile);
+        sampleListBox.updateContent();
+        transportFooter.updateFromPlayer(player);
+        return;
+    }
 
+    activePreviewItemId = item.id;
+    if (!item.hasValidLocalFile())
+    {
+        statusBannerText = "Cargando preview: " + item.title + "...";
+        repaint();
+    }
+
+    auto safeThis = juce::Component::SafePointer<TakerFinderAudioProcessorEditor>(this);
+    audioProcessor.previewSampleAsync(item, [safeThis, item](juce::Result res)
+    {
+        if (safeThis == nullptr)
+            return;
+
+        if (res.failed())
+            safeThis->statusBannerText = "Preview fallida (" + item.title + "): " + res.getErrorMessage();
+        else
+            safeThis->statusBannerText = "Reproduciendo: " + item.title + " (" + item.sourceName + ")";
+
+        safeThis->sampleListBox.updateContent();
+        safeThis->transportFooter.updateFromPlayer(safeThis->audioProcessor.getPreviewPlayer());
+        safeThis->repaint();
+    });
+}
+
+void TakerFinderAudioProcessorEditor::downloadSampleAtRow(int rowIndex)
+{
+    if (rowIndex < 0 || rowIndex >= static_cast<int>(results.size()))
+        return;
+
+    auto& item = results[static_cast<size_t>(rowIndex)];
+    if (item.hasValidLocalFile() || item.isDownloading)
+        return;
+
+    item.isDownloading = true;
+    const auto itemId = item.id;
+    const auto itemTitle = item.title;
+    statusBannerText = "Descargando '" + itemTitle + "' a cache local...";
     sampleListBox.updateContent();
-    transportFooter.updateFromPlayer(player);
+    repaint();
+
+    auto safeThis = juce::Component::SafePointer<TakerFinderAudioProcessorEditor>(this);
+    audioProcessor.downloadSampleAsync(item, [safeThis, itemId, itemTitle](juce::Result res, juce::File savedFile)
+    {
+        if (safeThis == nullptr)
+            return;
+
+        for (auto& r : safeThis->results)
+        {
+            if (r.id == itemId)
+            {
+                r.isDownloading = false;
+                if (res.wasOk() && savedFile.existsAsFile())
+                {
+                    r.localFile = savedFile;
+                    r.isCached = true;
+                }
+                break;
+            }
+        }
+
+        if (res.wasOk())
+            safeThis->statusBannerText = "Descargado y listo para arrastrar a FL Studio: " + savedFile.getFileName();
+        else
+            safeThis->statusBannerText = "Error descargando '" + itemTitle + "': " + res.getErrorMessage();
+
+        safeThis->sampleListBox.updateContent();
+        safeThis->repaint();
+    });
 }
 
 void TakerFinderAudioProcessorEditor::chooseCacheDirectory()
 {
     const auto currentDir = audioProcessor.getLocalCacheSource().getCacheDirectory();
     activeFileChooser = std::make_shared<juce::FileChooser>(
-        "Selecciona la carpeta local de samples para TAKER FINDER",
+        "Selecciona la carpeta local de descargas y cache para TAKER FINDER",
         currentDir);
 
     activeFileChooser->launchAsync(
@@ -229,7 +385,7 @@ void TakerFinderAudioProcessorEditor::chooseCacheDirectory()
             if (chosen.isDirectory())
             {
                 safeThis->audioProcessor.getLocalCacheSource().setCacheDirectory(chosen);
-                safeThis->refreshSearchResults();
+                safeThis->executeSearch();
             }
             safeThis->activeFileChooser.reset();
         });
@@ -248,29 +404,12 @@ void TakerFinderAudioProcessorEditor::generateDiagnosticWav()
     const auto result = audioProcessor.getLocalCacheSource().createDiagnosticTestWav();
     if (result.failed())
         statusBannerText = "Error: " + result.getErrorMessage();
-    refreshSearchResults();
+    executeSearch();
 }
 
-void TakerFinderAudioProcessorEditor::updateStatusBanner()
+void TakerFinderAudioProcessorEditor::openCredentialsDialog()
 {
-    const auto filter = filterBar.getCurrentFilter();
-    const auto cacheDir = audioProcessor.getLocalCacheSource().getCacheDirectory().getFullPathName();
-    const auto loopermanStatus = audioProcessor.getLoopermanSource().getStatus();
-
-    if (filter.sourceName == "Looperman")
-    {
-        statusBannerText = "Looperman: sin API publica (scraping deshabilitado)";
-        emptyStateText = loopermanStatus.summary;
-        return;
-    }
-
-    statusBannerText = juce::String(results.size()) + " samples reales  |  Cache: " + cacheDir;
-
-    if (results.empty())
-    {
-        emptyStateText =
-            "No hay archivos de audio que coincidan en tu carpeta de cache:\n" + cacheDir
-            + "\n\nAgrega archivos WAV/MP3/FLAC/AIFF/OGG reales en esa carpeta, elige otra con 'Carpeta',\n"
-            + "o pulsa 'Test WAV' para generar un loop WAV real y probar preescucha + Drag & Drop a FL Studio.";
-    }
+    credentialsDialog.loadFrom(audioProcessor.getCredentials());
+    credentialsDialog.setVisible(true);
+    credentialsDialog.toFront(true);
 }

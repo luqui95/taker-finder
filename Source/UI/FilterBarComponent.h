@@ -17,28 +17,29 @@ public:
 
     SearchFilter getCurrentFilter() const;
 
-    std::function<void()> onFilterChanged;
+    std::function<void(bool immediate)> onSearchRequested;
     std::function<void()> onChooseFolder;
     std::function<void()> onOpenFolder;
     std::function<void()> onCreateDiagnosticWav;
-    std::function<void()> onRefresh;
+    std::function<void()> onOpenCredentials;
 
 private:
-    void notifyFilterChanged();
     static void populateCombo(juce::ComboBox& box, const juce::StringArray& items);
 
     juce::TextEditor searchBox;
+    juce::TextButton searchBtn       { "Buscar" };
     juce::ComboBox sourceCombo;
+    juce::ComboBox sampleTypeCombo;
     juce::ComboBox keyCombo;
     juce::TextEditor minBpmEditor;
     juce::TextEditor maxBpmEditor;
     juce::ComboBox instrumentCombo;
     juce::ComboBox categoryCombo;
 
+    juce::TextButton apiKeysBtn      { "API Keys" };
     juce::TextButton chooseFolderBtn { "Carpeta" };
     juce::TextButton openFolderBtn   { "Abrir" };
     juce::TextButton testWavBtn      { "Test WAV" };
-    juce::TextButton refreshBtn      { "Refrescar" };
     juce::TextButton clearBtn        { "Limpiar" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FilterBarComponent)

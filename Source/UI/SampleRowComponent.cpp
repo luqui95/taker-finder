@@ -46,6 +46,15 @@ SampleRowComponent::SampleRowComponent()
             onPlayToggle(rowIndex);
     };
     addAndMakeVisible(playButton);
+
+    downloadButton.setTooltip("Descargar a carpeta local para arrastrar al Playlist de FL Studio");
+    downloadButton.onClick = [this]
+    {
+        if (onDownloadRow && rowIndex >= 0)
+            onDownloadRow(rowIndex);
+    };
+    addChildComponent(downloadButton);
+
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
 }
 
@@ -55,6 +64,15 @@ void SampleRowComponent::setSampleData(const SampleItem& item, int rowIdx, bool 
     rowIndex = rowIdx;
     selected = isSelected;
     playButton.setActivePlaying(isPlaying);
+
+    const bool isLocal = currentItem.hasValidLocalFile();
+    downloadButton.setVisible(!isLocal && currentItem.canDownloadRemote());
+    if (downloadButton.isVisible())
+    {
+        downloadButton.setEnabled(!currentItem.isDownloading);
+        downloadButton.setButtonText(currentItem.isDownloading ? "BAJANDO..." : "DESCARGAR");
+    }
+
     repaint();
 }
 
@@ -82,54 +100,65 @@ void SampleRowComponent::paint(juce::Graphics& g)
     g.setColour(selected ? palette::accentRed : palette::borderSubtle);
     g.drawRoundedRectangle(bounds, 6.0f, selected ? 1.2f : 0.8f);
 
-    // Zona de texto a la derecha del boton Play
     auto content = getLocalBounds().reduced(10, 6);
-    content.removeFromLeft(42); // espacio para playButton
+    content.removeFromLeft(42);
 
-    // Zona derecha: Drag handle + Duracion + Source
-    auto dragArea = content.removeFromRight(102);
-    dragBadgeBounds = dragArea.reduced(2, 5);
+    auto actionArea = content.removeFromRight(104);
+    dragBadgeBounds = actionArea.reduced(2, 5);
 
-    const bool canDrag = currentItem.hasValidLocalFile();
-    g.setColour(canDrag ? palette::accentRedMuted : palette::bgControl);
-    g.fillRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f);
-    g.setColour(canDrag ? palette::accentRed : palette::borderSubtle);
-    g.drawRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f, 1.0f);
+    if (currentItem.hasValidLocalFile())
+    {
+        g.setColour(palette::accentRedMuted);
+        g.fillRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f);
+        g.setColour(palette::accentRed);
+        g.drawRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f, 1.0f);
 
-    g.setFont(juce::FontOptions().withHeight(11.0f).withStyle("Bold"));
-    g.setColour(canDrag ? palette::textPrimary : palette::textMuted);
-    g.drawText(canDrag ? "DRAG -> FL" : "NO FILE", dragBadgeBounds, juce::Justification::centred, false);
+        g.setFont(juce::FontOptions().withHeight(11.0f).withStyle("Bold"));
+        g.setColour(palette::textPrimary);
+        g.drawText("DRAG -> FL", dragBadgeBounds, juce::Justification::centred, false);
+    }
+    else if (!currentItem.canDownloadRemote())
+    {
+        g.setColour(palette::bgControl);
+        g.fillRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f);
+        g.setColour(palette::borderSubtle);
+        g.drawRoundedRectangle(dragBadgeBounds.toFloat(), 4.0f, 1.0f);
 
-    content.removeFromRight(10);
-    auto durArea = content.removeFromRight(52);
+        g.setFont(juce::FontOptions().withHeight(11.0f).withStyle("Bold"));
+        g.setColour(palette::textMuted);
+        g.drawText("NO FILE", dragBadgeBounds, juce::Justification::centred, false);
+    }
+
+    content.removeFromRight(8);
+    auto durArea = content.removeFromRight(48);
     g.setFont(juce::FontOptions().withHeight(12.0f));
     g.setColour(palette::textSecondary);
     g.drawText(formatDuration(currentItem.durationSeconds), durArea, juce::Justification::centredRight, false);
 
-    content.removeFromRight(10);
-    auto catArea = content.removeFromRight(88);
-    g.setColour(palette::textSecondary);
-    g.drawText(currentItem.category, catArea, juce::Justification::centred, true);
-
     content.removeFromRight(8);
-    auto instArea = content.removeFromRight(84);
-    g.setColour(palette::textSecondary);
+    auto typeArea = content.removeFromRight(80);
+    const juce::String typeText = (currentItem.sampleType != "--") ? currentItem.sampleType : currentItem.category;
+    g.setColour(typeText != "--" ? palette::textSecondary : palette::textMuted);
+    g.drawText(typeText, typeArea, juce::Justification::centred, true);
+
+    content.removeFromRight(6);
+    auto instArea = content.removeFromRight(78);
+    g.setColour(currentItem.instrument != "--" ? palette::textSecondary : palette::textMuted);
     g.drawText(currentItem.instrument, instArea, juce::Justification::centred, true);
 
-    content.removeFromRight(8);
-    auto keyArea = content.removeFromRight(80);
+    content.removeFromRight(6);
+    auto keyArea = content.removeFromRight(76);
     g.setColour(currentItem.musicalKey != "--" ? palette::textPrimary : palette::textMuted);
     g.drawText(currentItem.musicalKey, keyArea, juce::Justification::centred, true);
 
-    content.removeFromRight(8);
-    auto bpmArea = content.removeFromRight(68);
+    content.removeFromRight(6);
+    auto bpmArea = content.removeFromRight(64);
     const juce::String bpmText = currentItem.bpm > 0 ? (juce::String(currentItem.bpm) + " BPM") : "-- BPM";
     g.setColour(currentItem.bpm > 0 ? palette::textPrimary : palette::textMuted);
     g.drawText(bpmText, bpmArea, juce::Justification::centred, false);
 
-    content.removeFromRight(12);
+    content.removeFromRight(10);
 
-    // Titulo y subtitulo
     auto titleArea = content.removeFromTop(content.getHeight() / 2 + 2);
     g.setFont(juce::FontOptions().withHeight(13.5f).withStyle("Bold"));
     g.setColour(palette::textPrimary);
@@ -137,7 +166,13 @@ void SampleRowComponent::paint(juce::Graphics& g)
 
     g.setFont(juce::FontOptions().withHeight(11.0f));
     g.setColour(palette::textSecondary);
-    const juce::String subtitle = currentItem.sourceName + "  |  " + currentItem.localFile.getFileExtension().toUpperCase().substring(1);
+    const juce::String extStr = currentItem.fileExtension.isNotEmpty()
+                              ? currentItem.fileExtension.toUpperCase()
+                              : currentItem.localFile.getFileExtension().toUpperCase().substring(1);
+    const juce::String subtitle = currentItem.sourceName
+        + "  |  " + currentItem.licenseName
+        + (extStr.isNotEmpty() ? ("  |  " + extStr) : "")
+        + (currentItem.author.isNotEmpty() ? ("  |  " + currentItem.author) : "");
     g.drawText(subtitle, content, juce::Justification::topLeft, true);
 }
 
@@ -146,6 +181,9 @@ void SampleRowComponent::resized()
     auto area = getLocalBounds().reduced(10, 6);
     auto playArea = area.removeFromLeft(34).withSizeKeepingCentre(30, 30);
     playButton.setBounds(playArea);
+
+    auto actionArea = area.removeFromRight(104).reduced(2, 5);
+    downloadButton.setBounds(actionArea);
 }
 
 void SampleRowComponent::mouseEnter(const juce::MouseEvent& event)
@@ -186,7 +224,7 @@ void SampleRowComponent::mouseDrag(const juce::MouseEvent& event)
     juce::StringArray files;
     files.add(currentItem.localFile.getFullPathName());
 
-    // canMoveFiles = false para copiar el WAV al Playlist de FL Studio sin borrar la cache local
+    // canMoveFiles = false para copiar el archivo al Playlist de FL Studio sin moverlo de la cache
     juce::DragAndDropContainer::performExternalDragDropOfFiles(
         files,
         false,

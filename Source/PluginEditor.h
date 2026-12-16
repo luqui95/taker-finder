@@ -7,6 +7,7 @@
 #include "UI/FilterBarComponent.h"
 #include "UI/SampleRowComponent.h"
 #include "UI/TransportFooterComponent.h"
+#include "UI/CredentialsDialogComponent.h"
 #include <vector>
 
 class TakerFinderAudioProcessorEditor final : public juce::AudioProcessorEditor,
@@ -30,12 +31,14 @@ private:
     // juce::Timer
     void timerCallback() override;
 
-    void refreshSearchResults();
+    void requestSearch(bool immediate);
+    void executeSearch();
     void playSampleAtRow(int rowIndex);
+    void downloadSampleAtRow(int rowIndex);
     void chooseCacheDirectory();
     void openCacheDirectory();
     void generateDiagnosticWav();
-    void updateStatusBanner();
+    void openCredentialsDialog();
 
     TakerFinderAudioProcessor& audioProcessor;
     taker::TakerLookAndFeel lookAndFeel;
@@ -43,9 +46,13 @@ private:
     taker::FilterBarComponent filterBar;
     juce::ListBox sampleListBox { "SampleList", this };
     taker::TransportFooterComponent transportFooter;
+    taker::CredentialsDialogComponent credentialsDialog;
 
     std::vector<taker::SampleItem> results;
     int selectedRow = -1;
+    int pendingSearchTicks = -1;
+    bool isSearching = false;
+    juce::String activePreviewItemId;
     juce::String statusBannerText;
     juce::String emptyStateText;
     std::shared_ptr<juce::FileChooser> activeFileChooser;

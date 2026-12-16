@@ -1,55 +1,52 @@
 # Arquitectura Técnica — TAKER FINDER
 
 ## 1. Visión general
-**TAKER FINDER** es un plugin VST3 nativo desarrollado en **C++20**, **CMake** y **JUCE 8 (licencia gratuita Starter)**, pensado para integrarse con **FL Studio** en Windows permitiendo explorar, filtrar, preescuchar y arrastrar archivos de audio reales al Playlist.
+**TAKER FINDER** es un plugin VST3 nativo de tipo **Instrument / Generator** desarrollado en **C++20**, **CMake** y **JUCE 8 (licencia gratuita Starter)** para abrirse desde el **Channel Rack de FL Studio**, buscar samples en múltiples bibliotecas legales, preescuchar antes de descargar, guardar en caché local y arrastrar archivos reales al Playlist.
 
 ## 2. Capas del sistema
 
 ```text
-+-------------------------------------------------------------------+
-|                             UI Layer                              |
-|  PluginEditor (DragAndDropContainer + Timer)                      |
-|   ├── FilterBarComponent (Search, Key, BPM, Instrument, Category) |
-|   ├── SampleList (ListBox + SampleRowComponent + Drag Handle)     |
-|   └── TransportFooterComponent (Play/Stop, Loop, Progress, Vol)   |
-+-------------------------------------------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|                        Processor & Audio                          |
-|  TakerFinderAudioProcessor (AudioProcessor)                       |
-|   ├── PreviewPlayer (AudioFormatManager + AudioTransportSource)   |
-|   └── AudioAnalyzer (IAudioAnalyzer - interfaz para BPM/Key)      |
-+-------------------------------------------------------------------+
-                                  |
-                                  v
-+-------------------------------------------------------------------+
-|                         Core / Providers                          |
-|  ISampleSource                                                    |
-|   ├── LocalCacheSource (escaneo de caché local + test WAV real)   |
-|   └── LoopermanSource (conector conforme a Términos de Uso)       |
-+-------------------------------------------------------------------+
++-----------------------------------------------------------------------+
+|                               UI Layer                                |
+|  PluginEditor (DragAndDropContainer + Timer)                          |
+|   ├── FilterBarComponent (Texto, Fuente, Tipo, Key, BPM, Inst, Estilo)|
+|   ├── SampleList (ListBox + SampleRowComponent: Play / Descargar / FL)|
+|   ├── TransportFooterComponent (Play/Pause, Loop, Progreso, Volumen)  |
+|   └── CredentialsDialogComponent (API Key / OAuth2 de Freesound)      |
++-----------------------------------------------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|                       Processor, Network & Audio                      |
+|  TakerFinderAudioProcessor (Generator VST3 solo salida estereo)       |
+|   ├── ThreadPool (busquedas, previews temporales y descargas)         |
+|   ├── HttpClient (juce::URL + WinINet HTTPS nativo en Windows)        |
+|   ├── PreviewPlayer (AudioFormatManager + AudioTransportSource)       |
+|   └── AudioAnalyzer (IAudioAnalyzer - interfaz futura BPM/Key)        |
++-----------------------------------------------------------------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|                           Core / Providers                            |
+|  ISampleSource                                                        |
+|   ├── LocalCacheSource (cache local sin duplicados + Test WAV)        |
+|   ├── OpenverseSource (api.openverse.org/v1/audio - sin API Key)      |
+|   ├── FreesoundSource (freesound.org/apiv2 - API Key / OAuth2 opc.)   |
+|   ├── WikimediaCommonsSource (commons.wikimedia.org/w/api.php)        |
+|   ├── InternetArchiveSource (archive.org/advancedsearch + metadata)   |
+|   └── LoopermanSource (informativo; sin API oficial ni scraping)      |
++-----------------------------------------------------------------------+
 ```
 
-## 3. Módulos principales
+## 3. Credenciales y licencias
+- **Openverse**, **Wikimedia Commons** e **Internet Archive** funcionan sin API Key.
+- **Freesound APIv2** requiere una API Key gratuita (`https://freesound.org/apiv2/apply/`):
+  - Se guarda en `%APPDATA%\TakerFinder\credentials.json` (o variables `TAKER_FREESOUND_API_KEY` / `TAKER_FREESOUND_OAUTH_TOKEN`) desde el botón **API Keys** dentro del plugin.
+  - Con API Key: búsqueda con filtros nativos de BPM (`bpm:[min TO max]`) y Key (`tonality:"..."`), preview y descarga oficial HQ MP3 (`preview-hq-mp3`).
+  - Con OAuth2 Token opcional: descarga del archivo maestro original (`/apiv2/sounds/<id>/download/`).
+- Cada fila muestra explícitamente la **fuente** y la **licencia** devuelta por la API (`CC0`, `CC-BY`, `CC-BY-SA`, etc.). Los campos sin metadatos reales permanecen como `--` o `0` (nunca inventados).
 
-### Core (`Source/Core/`)
-- `SampleItem.h`: Modelo único de sample (`id`, `title`, `author`, `sourceName`, `bpm`, `musicalKey`, `instrument`, `category`, `durationSeconds`, `localFile`, `sourceUrl`, `isCached`, `analysisStatus`).
-- `SearchFilter.h`: Parámetros de filtrado (texto, tonalidad, rango BPM, instrumento, categoría).
-- `SampleSource.h`: Interfaz polimórfica `ISampleSource` para desacoplar la UI de los proveedores.
-- `LocalCacheSource`: Indexa archivos reales en disco (`.wav`, `.aif`, `.aiff`, `.flac`, `.ogg`, `.mp3`) dentro de la carpeta de caché (`Documents/TakerFinder/Samples` o la carpeta elegida por el usuario). Incluye creación bajo demanda de un archivo `.wav` diagnóstico real para probar preescucha y Drag & Drop en FL Studio sin inventar resultados remotos.
-- `LoopermanSource`: Implementa el contrato de proveedor dejando explícito que Looperman no ofrece una API pública oficial y que no se realiza scraping automatizado contrario a sus Términos de Uso. Queda preparado para integrarse únicamente con feeds oficiales autorizados o flujos asistidos por el usuario.
-
-### Audio (`Source/Audio/`)
-- `PreviewPlayer`: Motor de reproducción no bloqueante basado en `juce::AudioTransportSource` y `juce::AudioFormatReaderSource`. Se mezcla directamente en `processBlock()` del plugin VST3 (y funciona también en modo Standalone).
-- `AudioAnalyzer.h`: Interfaz `IAudioAnalyzer` lista para incorporar en futuras iteraciones detección offline de BPM (onset/autocorrelación) y tonalidad (cromagrama vía `juce::dsp::FFT`) en un hilo en segundo plano (`juce::ThreadPool`), sin afectar el hilo de audio en tiempo real.
-
-### UI & Drag & Drop (`Source/UI/`)
-- `TakerLookAndFeel`: Paleta oscura profesional (negro `#0B0B0D` / `#141419`, blanco `#F5F5F7`, rojo `#E5192B`).
-- `SampleRowComponent`: Fila estilo Splice con botón de reproducción, metadatos reales y un control dedicado de arrastre (`DRAG`).
-- Mecanismo hacia FL Studio: `PluginEditor` hereda de `juce::DragAndDropContainer`. Al arrastrar desde `SampleRowComponent`, si `item.localFile.existsAsFile()` es verdadero, se invoca `juce::DragAndDropContainer::performExternalDragDropOfFiles({ item.localFile.getFullPathName() }, false, this, ...)` lo que ejecuta OLE `DoDragDrop` (`CF_HDROP`) nativo en Windows para soltar el archivo directamente en el Playlist de FL Studio como copia (`canMoveFiles = false`).
-
-## 4. Compilación gratuita en la nube
-La compilación está configurada en `.github/workflows/build-windows-vst3.yml` usando `windows-latest` en GitHub Actions (gratuito para repositorios públicos y con cuota mensual gratuita para privados), generando los artefactos:
-- `TakerFinder-Windows-VST3` (`TAKER FINDER.vst3`)
-- `TakerFinder-Windows-Standalone` (`TAKER FINDER.exe`)
+## 4. Preescucha, caché sin duplicados y Drag & Drop
+- **Preescucha antes de descargar**: descarga temporalmente el audio en `%TEMP%\TakerFinder_Preview\`, limpiando automáticamente el archivo temporal anterior y toda la carpeta al cerrar el plugin.
+- **Descarga a biblioteca local**: guarda el archivo una sola vez en `<CacheDir>\<Fuente>\<Titulo>_<ID>.<ext>`. Si el archivo ya existe en disco, el resultado online aparece automáticamente marcado como **`DRAG -> FL`** sin volver a descargarlo.
+- **Drag & Drop a FL Studio**: `performExternalDragDropOfFiles({ localFile }, false, this, ...)` realiza `DoDragDrop` (`CF_HDROP`) nativo en Windows como copia (`canMoveFiles = false`).

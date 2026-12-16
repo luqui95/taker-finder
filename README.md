@@ -1,21 +1,24 @@
-# TAKER FINDER (VST3)
+# TAKER FINDER (VST3 Generator)
 
-Plugin VST3 nativo en C++20 y JUCE 8 (licencia gratuita Starter) diseñado para buscar, preescuchar y arrastrar samples de audio reales al Playlist de FL Studio.
+Plugin VST3 nativo (**Instrument / Generator** para Channel Rack de FL Studio) en C++20 y JUCE 8 (licencia gratuita Starter) para buscar, preescuchar, descargar y arrastrar samples reales al Playlist de FL Studio.
 
-## Características actuales (Hito 1)
-- Proyecto **CMake + JUCE 8.0.12** real (`VST3` y `Standalone`).
-- Estética oscura moderna **negro / rojo / blanco** inspirada en Splice Sounds.
-- Filtros por **texto**, **tonalidad (Key)**, **rango de BPM**, **instrumento** y **categoría**.
-- **Preescucha de audio** integrada en la salida estéreo del plugin VST3 (`AudioTransportSource`).
-- **Caché local real** en `Documentos/TakerFinder/Samples` (o cualquier carpeta que selecciones).
-- **Drag & Drop nativo de archivos reales** hacia el Playlist de FL Studio (`performExternalDragDropOfFiles`).
-- Generador de archivo `.wav` diagnóstico real para probar audio y Drag & Drop sin simular resultados falsos.
-- Conector **Looperman** conforme a Términos de Uso (sin scraping no autorizado ni resultados inventados).
-- Arquitectura preparada para análisis automático de BPM y Key (`Source/Audio/AudioAnalyzer.h`).
+## Fuentes integradas
+- **Openverse Audio API** (`api.openverse.org/v1/audio/`) — activa sin API Key.
+- **Wikimedia Commons API** (`commons.wikimedia.org/w/api.php`) — activa sin API Key.
+- **Internet Archive Audio API** (`archive.org`) — activa sin API Key.
+- **Freesound API v2** (`freesound.org/apiv2`) — con filtros nativos de BPM y Key al configurar tu API Key gratuita en el botón **API Keys** del plugin.
+- **Local Cache** (`Documentos\TakerFinder\Samples` o carpeta personalizada) — indexa tus archivos descargados y locales sin duplicados.
+- **Looperman** — marcado como no disponible para consulta directa porque no ofrece API pública oficial y no se realiza scraping.
 
-## Compilación sin instalar herramientas en tu PC (GitHub Actions)
-1. Subí este proyecto a un repositorio en GitHub (por ejemplo desde la interfaz web de GitHub o GitHub Desktop).
-2. Abrí la pestaña **Actions** del repositorio.
-3. Ejecutá el workflow **Build Windows VST3** (se ejecuta automáticamente en cada `push` a `main`/`master` o manualmente con **Run workflow**).
-4. Al finalizar, descargá el artefacto **TakerFinder-Windows-VST3**.
-5. Descomprimí `TAKER FINDER.vst3` en `C:\Program Files\Common Files\VST3\` y reescaneá plugins en **FL Studio**.
+## Cómo activar Freesound (opcional, gratuito)
+1. Creá una aplicación gratuita en `https://freesound.org/apiv2/apply/` para obtener tu **API Key**.
+2. En el plugin, abrí **API Keys**, pegá la clave y guardá (se almacena en `%APPDATA%\TakerFinder\credentials.json`).
+3. Para descargar archivos originales sin compresión en lugar de HQ MP3, podés añadir también un **OAuth2 Access Token**.
+
+## Compilación en la nube (GitHub Actions)
+1. Subí los cambios a `main` en GitHub.
+2. En la pestaña **Actions**, el workflow **Build Windows VST3** (`windows-2022`, VS 2022 x64) genera los artefactos:
+   - **`TakerFinder-Windows-VST3`** (`TAKER FINDER.vst3`)
+   - **`TakerFinder-Windows-Standalone`** (`TAKER FINDER.exe`)
+3. Copiá `TAKER FINDER.vst3` en `C:\Program Files\Common Files\VST3\`.
+4. En **FL Studio → Options → Manage plugins**, activá **Verify plugins** + **Rescan previously verified plugins** y escaneá para verlo como **Synth / Generator** en el Channel Rack.

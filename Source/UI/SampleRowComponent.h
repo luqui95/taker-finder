@@ -25,6 +25,7 @@ public:
 
     std::function<void(int)> onSelectRow;
     std::function<void(int)> onPlayToggle;
+    std::function<void(int)> onDownloadRow;
 
 private:
     class PlayButton final : public juce::Button
@@ -47,6 +48,7 @@ private:
     bool externalDragStarted = false;
 
     PlayButton playButton;
+    juce::TextButton downloadButton { "DESCARGAR" };
     juce::Rectangle<int> dragBadgeBounds;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SampleRowComponent)

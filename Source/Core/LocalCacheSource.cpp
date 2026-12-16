@@ -1,4 +1,5 @@
 #include "LocalCacheSource.h"
+#include "SampleMetadataHelper.h"
 #include <algorithm>
 #include <cmath>
 
@@ -30,6 +31,7 @@ SourceStatus LocalCacheSource::getStatus() const
     const bool exists = cacheDirectory.isDirectory();
     return {
         exists,
+        false,
         getName(),
         exists ? ("Carpeta activa: " + cacheDirectory.getFullPathName())
                : ("Carpeta no disponible: " + cacheDirectory.getFullPathName())
@@ -70,7 +72,7 @@ std::vector<SampleItem> LocalCacheSource::search(const SearchFilter& filter)
     for (const auto& file : files)
     {
         auto item = buildItemFromFile(file);
-        if (matchesFilter(item, filter))
+        if (SampleMetadataHelper::matchesFilter(item, filter, true))
             results.push_back(std::move(item));
     }
 
@@ -90,21 +92,16 @@ SampleItem LocalCacheSource::buildItemFromFile(const juce::File& file)
     item.author = "Local";
     item.sourceName = getName();
     item.localFile = file;
+    item.fileExtension = file.getFileExtension().trimCharactersAtStart(".").toLowerCase();
+    item.licenseName = "Local";
     item.isCached = true;
 
     const auto name = item.title;
-    item.bpm = extractBpmFromName(name);
-    item.musicalKey = extractKeyFromName(name);
-
-    static const juce::StringArray instruments {
-        "Drums", "Kick", "Snare", "HiHat", "808", "Bass", "Synth", "Piano", "Keys", "Guitar", "Vocal", "Pad", "Lead", "FX"
-    };
-    item.instrument = extractTokenMatch(name, instruments);
-
-    static const juce::StringArray categories {
-        "Trap", "HipHop", "LoFi", "Drill", "House", "Techno", "RnB", "Pop", "Loop", "One-Shot"
-    };
-    item.category = extractTokenMatch(name, categories);
+    item.bpm = SampleMetadataHelper::extractBpmFromText(name);
+    item.musicalKey = SampleMetadataHelper::extractKeyFromText(name);
+    item.instrument = SampleMetadataHelper::extractTokenMatch(name, SampleMetadataHelper::knownInstruments());
+    item.sampleType = SampleMetadataHelper::extractSampleTypeFromText(name);
+    item.category = SampleMetadataHelper::extractTokenMatch(name, SampleMetadataHelper::knownCategories());
 
     if (item.category == "--")
     {
@@ -125,104 +122,6 @@ SampleItem LocalCacheSource::buildItemFromFile(const juce::File& file)
     }
 
     return item;
-}
-
-int LocalCacheSource::extractBpmFromName(const juce::String& name)
-{
-    const auto tokens = juce::StringArray::fromTokens(name, " _-()[]", "");
-    for (int i = 0; i < tokens.size(); ++i)
-    {
-        const auto token = tokens[i].toLowerCase();
-        if (token.endsWith("bpm"))
-        {
-            const int val = token.dropLastCharacters(3).getIntValue();
-            if (val >= 40 && val <= 250)
-                return val;
-        }
-        if (token == "bpm" && i > 0)
-        {
-            const int val = tokens[i - 1].getIntValue();
-            if (val >= 40 && val <= 250)
-                return val;
-        }
-    }
-    return 0;
-}
-
-juce::String LocalCacheSource::extractKeyFromName(const juce::String& name)
-{
-    const auto tokens = juce::StringArray::fromTokens(name, " _-()[]", "");
-    static const juce::StringArray keys {
-        "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"
-    };
-
-    for (int i = 0; i < tokens.size(); ++i)
-    {
-        const auto raw = tokens[i];
-        const auto lower = raw.toLowerCase();
-
-        for (const auto& k : keys)
-        {
-            const auto kl = k.toLowerCase();
-            if (lower == kl + "min" || lower == kl + "m" || lower == kl + "minor")
-                return k + " Minor";
-            if (lower == kl + "maj" || lower == kl + "major")
-                return k + " Major";
-            if (lower == kl && i + 1 < tokens.size())
-            {
-                const auto next = tokens[i + 1].toLowerCase();
-                if (next == "min" || next == "minor")
-                    return k + " Minor";
-                if (next == "maj" || next == "major")
-                    return k + " Major";
-            }
-        }
-    }
-
-    return "--";
-}
-
-juce::String LocalCacheSource::extractTokenMatch(const juce::String& name, const juce::StringArray& candidates)
-{
-    const auto lowerName = name.toLowerCase();
-    for (const auto& candidate : candidates)
-    {
-        if (lowerName.contains(candidate.toLowerCase()))
-            return candidate;
-    }
-    return "--";
-}
-
-bool LocalCacheSource::matchesFilter(const SampleItem& item, const SearchFilter& filter)
-{
-    if (filter.queryText.trim().isNotEmpty())
-    {
-        const auto q = filter.queryText.trim().toLowerCase();
-        const bool matchText = item.title.toLowerCase().contains(q)
-                            || item.instrument.toLowerCase().contains(q)
-                            || item.category.toLowerCase().contains(q)
-                            || item.musicalKey.toLowerCase().contains(q);
-        if (!matchText)
-            return false;
-    }
-
-    if (filter.musicalKey != "All" && !item.musicalKey.equalsIgnoreCase(filter.musicalKey))
-        return false;
-
-    const bool hasBpmRange = (filter.minBpm > 0 || filter.maxBpm < 300);
-    if (hasBpmRange)
-    {
-        if (item.bpm <= 0 || item.bpm < filter.minBpm || item.bpm > filter.maxBpm)
-            return false;
-    }
-
-    if (filter.instrument != "All" && !item.instrument.equalsIgnoreCase(filter.instrument))
-        return false;
-
-    if (filter.category != "All" && !item.category.equalsIgnoreCase(filter.category))
-        return false;
-
-    return true;
 }
 
 juce::Result LocalCacheSource::createDiagnosticTestWav()
@@ -248,14 +147,12 @@ juce::Result LocalCacheSource::createDiagnosticTestWav()
     if (writer == nullptr)
         return juce::Result::fail("No se pudo inicializar el codificador WAV.");
 
-    // 2 compases a 120 BPM = 4.0 segundos exactos a 44100 Hz
     constexpr double sampleRate = 44100.0;
     constexpr int numSamples = 44100 * 4;
     juce::AudioBuffer<float> buffer(2, numSamples);
 
-    // Acorde C menor (C4, Eb4, G4) con envolvente ritmica a corcheas
     constexpr double freqs[3] = { 261.6256, 311.1270, 391.9954 };
-    constexpr double beatFreq = 4.0; // 4 pulsos por segundo (corcheas a 120 BPM)
+    constexpr double beatFreq = 4.0;
 
     for (int i = 0; i < numSamples; ++i)
     {

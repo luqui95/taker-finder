@@ -28,10 +28,6 @@ public:
 private:
     static juce::File getDefaultCacheDirectory();
     SampleItem buildItemFromFile(const juce::File& file);
-    static int extractBpmFromName(const juce::String& name);
-    static juce::String extractKeyFromName(const juce::String& name);
-    static juce::String extractTokenMatch(const juce::String& name, const juce::StringArray& candidates);
-    static bool matchesFilter(const SampleItem& item, const SearchFilter& filter);
 
     juce::File cacheDirectory;
     juce::AudioFormatManager formatManager;

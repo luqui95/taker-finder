@@ -12,8 +12,14 @@ struct SearchFilter
     int minBpm = 0;
     int maxBpm = 300;
     juce::String instrument = "All";
+    juce::String sampleType = "All";
     juce::String category = "All";
     juce::String sourceName = "All";
+
+    bool hasActiveBpmFilter() const noexcept
+    {
+        return minBpm > 0 || maxBpm < 300;
+    }
 };
 
 } // namespace taker
