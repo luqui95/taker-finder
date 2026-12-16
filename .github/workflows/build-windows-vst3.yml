@@ -1,1 +1,54 @@
+name: Build Windows VST3
 
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-vst3:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache FetchContent JUCE
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: juce-8.0.12-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            juce-8.0.12-${{ runner.os }}-
+
+      - name: Configure CMake
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build VST3 and Standalone (Release)
+        run: cmake --build build --config Release --target TakerFinder_VST3 TakerFinder_Standalone --parallel
+
+      - name: Verify VST3 bundle output
+        shell: pwsh
+        run: |
+          $vst3Path = "build/TakerFinder_artefacts/Release/VST3/TAKER FINDER.vst3"
+          if (-not (Test-Path $vst3Path)) {
+            Write-Error "VST3 bundle not found at $vst3Path"
+            exit 1
+          }
+          Get-ChildItem -Recurse $vst3Path
+
+      - name: Upload VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TakerFinder-Windows-VST3
+          path: build/TakerFinder_artefacts/Release/VST3/TAKER FINDER.vst3
+          if-no-files-found: error
+
+      - name: Upload Standalone Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TakerFinder-Windows-Standalone
+          path: build/TakerFinder_artefacts/Release/Standalone/TAKER FINDER.exe
+          if-no-files-found: error
